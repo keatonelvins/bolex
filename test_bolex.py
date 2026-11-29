@@ -64,9 +64,10 @@ def test_opening_and_closing_marks_mirror_each_other(drawn):
         assert ink(font, closing) == pytest.approx((right, left), abs=2)  # the Italic's [ was 93/45 against ] -25/155
 
 
-def test_em_dash_is_half_again_the_en_dash(drawn):
+def test_em_dash_is_half_again_the_en_dash_and_clears_its_neighbours(drawn):
     _, font = drawn
     assert length(font, "emdash") / length(font, "endash") > 1.4
+    assert min(ink(font, "emdash")) >= 35  # fbb's was a full em of ink: delicate—each touched
 
 
 def test_accented_letters_are_spaced_like_their_letter(drawn):

@@ -17,6 +17,7 @@ from . import outline
 log = logging.getLogger("bolex")
 
 ACCENT_CLEARANCE = 30  # an accent's contours start at least this far above the letter's top
+EMDASH_INK, EMDASH_SIDE = 840, 40
 
 
 def sidebearings(font, name, tan=None):
@@ -151,6 +152,23 @@ def italic(font):
     log.info(f"m: right side matched to n ({d:+d})")
 
 
+def emdash(font):
+    """fbb's em dash is a full em of ink with no sidebearings: set solid, as
+    in TeX, it runs into the letters on both sides (delicate—each).  Draw it
+    in to EMDASH_INK units, keeping its ends, with EMDASH_SIDE units of air
+    each side."""
+    tan = outline.slant(font)
+    xmin, xmax = outline.bounds(font, "emdash")
+    d = round(EMDASH_INK - (xmax - xmin))
+    middle = (xmin + xmax) / 2
+    for contour in font["emdash"].contours:
+        for p in contour:
+            if p.x - p.y * tan > middle:
+                p.x += d
+    outline.set_sidebearings(font, "emdash", EMDASH_SIDE, EMDASH_SIDE)
+    log.info(f"emdash: {xmax - xmin:.0f} -> {EMDASH_INK} units long, {EMDASH_SIDE} a side")
+
+
 def spaces(font):
     """The no-break space is a space."""
     font["nonbreakingspace" if "nonbreakingspace" in font else "uni00A0"].width = font["space"].width
@@ -161,4 +179,5 @@ def fix(font, face):
     accented_follow_base(font)
     if face == "Italic":
         italic(font)
+    emdash(font)
     spaces(font)
