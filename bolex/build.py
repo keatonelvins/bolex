@@ -25,6 +25,12 @@ def draw(face: str) -> ufoLib2.Font:
     glyphs.add_all(font, face, roman=None if face == "Roman" else draw("Roman"))
     font.features.text = features.build(font)
     kerning.kern(font, face)
+    # GDEF glyph classes: ligatures and everything else (no marks here).
+    font.lib["public.openTypeCategories"] = {
+        glyph.name: "ligature" if "_" in glyph.name.split(".")[0] or glyph.name in ("fi", "fl") else "base"
+        for glyph in font
+        if glyph.name != ".notdef"
+    }
     return font
 
 
@@ -43,16 +49,10 @@ def win_metrics() -> tuple[int, int]:
 def compile_ttf(face: str) -> TTFont:
     """Compile the face to hinted TrueType."""
     font = draw(face)
-    # GDEF glyph classes: ligatures and everything else (no marks here).
-    font.lib["public.openTypeCategories"] = {
-        glyph.name: "ligature" if "_" in glyph.name.split(".")[0] or glyph.name in ("fi", "fl") else "base"
-        for glyph in font
-        if glyph.name != ".notdef"
-    }
-    font.info.openTypeOS2WinAscent, font.info.openTypeOS2WinDescent = win_metrics()
     ttf = ufo2ft.compileTTF(
         font, removeOverlaps=True, overlapsBackend="pathops", useProductionNames=True, reverseDirection=True
     )
+    ttf["OS/2"].usWinAscent, ttf["OS/2"].usWinDescent = win_metrics()
     buffer = io.BytesIO()
     ttf.save(buffer)
     hinted = ttfautohint.ttfautohint(

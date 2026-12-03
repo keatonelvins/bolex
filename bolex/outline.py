@@ -12,8 +12,8 @@ import numpy as np
 from fontTools.pens.basePen import BasePen
 from fontTools.pens.transformPen import TransformPen
 
-# Heights sampled for every profile, in font units (descender..ascender).
-Y_MIN, Y_MAX, Y_STEP = -300, 800, 5
+# Heights sampled for every profile, in font units (covering deep descenders through tall accented capitals).
+Y_MIN, Y_MAX, Y_STEP = -400, 1000, 5
 YS = np.arange(Y_MIN, Y_MAX + 1, Y_STEP, dtype=float)
 
 

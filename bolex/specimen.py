@@ -77,7 +77,7 @@ class Sheet:
         for word in text.split():
             if word.startswith("_"):
                 face = ITALIC
-            words.append((word.strip("_"), face))
+            words.append((word.replace("_", ""), face))
             if word.rstrip(".,").endswith("_"):
                 face = ROMAN
         space = self.length(" ") * size
@@ -143,7 +143,7 @@ def main() -> None:
     y += 130
     label("Figures", "Lining and oldstyle", y)
     gutter = 60
-    size = (MEASURE - gutter) / 2 / sheet.length("0123456789", onum=True)
+    size = (MEASURE - gutter) / 2 / max(sheet.length("0123456789"), sheet.length("0123456789", onum=True))
     y += size * 1.05
     sheet.line("0123456789", MARGIN, y, size)
     sheet.line("0123456789", right - sheet.length("0123456789", onum=True) * size, y, size, onum=True)

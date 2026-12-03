@@ -161,8 +161,10 @@ def test_f_keeps_fbbs_hook_and_its_kerning(typed):
 
 def test_swash_q_steps_aside_for_descenders_and_commas(typed):
     (swash, *_), _ = typed("Queen")
-    for text in ("Q,", "Qy", "Q p", "(Q)"):
+    for text in ("Q,", "Qy", "Q p", "Q\u00a0p", "(Q)", "Qfj"):
         assert typed(text)[0][text.index("Q")] != swash, text
+    assert typed("Q9", onum=True)[0][0] != swash
+    assert typed("Q)", case=True)[0][0] != swash
     assert typed("Quay")[0][0] == typed("Q.")[0][0] == swash
 
 
@@ -179,7 +181,8 @@ def test_historical_forms_on_request(typed):
     assert len(typed("act", dlig=True)[0]) == 2 and len(typed("act")[0]) == 3
 
 
-def test_kerns_capitals_and_punctuation(typed):
+def test_kerns_capitals_and_punctuation(built, typed):
+    face, _ = built
     for pair in (
         "AV",
         "LT",
@@ -191,8 +194,11 @@ def test_kerns_capitals_and_punctuation(typed):
         "L’",
         "FA",
         "Fa",
-    ):  # fbb's Roman kerned none of the last five
-        assert typed(pair)[1] < typed(pair, kern=False)[1], pair
+        "VÆ",
+        "ATh",
+        "LTh",
+    ):  # fbb's Roman kerned none of the middle five; ligatures follow their base sides
+        assert typed(pair)[1] < typed(pair, kern=False)[1], f"{face} {pair}"
     assert typed("nn")[1] == typed("nn", kern=False)[1]
 
 
@@ -218,8 +224,10 @@ def test_sets_footnote_figures_as_superiors(typed):
 def test_raises_a_dash_between_figures(typed):
     (dash,), _ = typed("–")
     (raised,), _ = typed("–", case=True)
+    (raised_hyphen,), _ = typed("-", case=True)
     assert typed("a–b")[0][1] == dash
     assert typed("1914–1918")[0][4] == raised
+    assert typed("1914\u20111918")[0][4] == raised_hyphen  # non-breaking hyphen shares hyphen's calt rule
 
 
 def test_figures_have_three_more_forms(typed):
@@ -266,7 +274,7 @@ TYPED_PAGE = (
     "Œuvre, Ångström, façade, Šumava, Žižek, straße, ¿qué? — 9 a.m.–5 p.m. · 3½ × 2″ ≈ 7′ · €5 ± 10‰ ¹²³⁴ H₂O ← ↑ → ↓ ↔ ↩ "
     "† ‡ § ¶ © ® ™ … ‹ › « » ‘ ’ ‚ „ ʻ ʼ ﬀ ﬁ ﬂ ﬃ ﬄ ſ"
 )
-SPACES = "        "  # no-break, en, em, figure, punctuation, thin, hair, narrow
+SPACES = "\u00a0\u2002\u2003\u2007\u2008\u2009\u200a\u202f"  # no-break, en, em, figure, punctuation, thin, hair, narrow
 
 
 def test_types_a_page(built):
@@ -274,6 +282,8 @@ def test_types_a_page(built):
     cmap = ttf.getBestCmap()
     assert not {character for character in TYPED_PAGE + SPACES if character != " " and ord(character) not in cmap}
     assert 0x2011 in cmap and 0x2012 in cmap  # the non-breaking hyphen and the figure dash
+    assert cmap[0x2010] == cmap[0x2011] == cmap[ord("-")]  # hyphens share one centered glyph
+    assert not set(ttf.getGlyphOrder()) & {"parenleftinferior", "parenrightinferior", "uni208A", "uni208B", "uni208C"}
 
 
 def test_has_every_character_it_promises_and_no_more(built):

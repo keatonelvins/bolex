@@ -6,28 +6,19 @@ gaps: the Roman kerns no accented letter (T e -70, T é 0) and leaves
 T. V, L' and most punctuation at 0.  So fbb's pairs are kept as they
 are, and the gaps are filled:
 
-* an accented letter takes its base letter's pair (é kerns like e), and
-  a small capital pair fbb left unkerned takes its capitals' pair,
-  scaled;
+* an accented letter or ligature takes its base letter's pair (é kerns
+  like e, Th like T on the left and h on the right), and a small capital
+  pair fbb left unkerned takes its capitals' pair, scaled;
 * any other pair fbb leaves at 0 is measured with the geometric model in
   kernmodel.py;
-* hand overrides, then a guard against collisions (which also opens up
-  any of fbb's pairs that would touch), and compact class kerning
-  (base-letter groups plus exceptions where an accent or tail changes a
-  pair).
-
-Inputs (all under kerning/):
-    overrides-<face>.txt  "LEFT RIGHT VALUE" per line.  The named pair
-                          gets VALUE and every pair in the same two
-                          kerning groups moves by the same amount
-                          (accented forms follow their base letter)
-    exact-<face>.txt      final say for single pairs, no propagation
+* a guard against collisions (which also opens up any of fbb's pairs
+  that would touch), and compact class kerning (base-letter groups plus
+  exceptions where an accent or tail changes a pair).
 """
 
 import logging
 import unicodedata
 from collections import defaultdict
-from pathlib import Path
 
 from fontTools.pens.boundsPen import BoundsPen
 
@@ -35,8 +26,6 @@ from . import kernmodel as km
 from .kernmodel import CAP, DASH, FIGURE, LOWER, LOWPUNCT, OLDSTYLE, PUNCT, QUOTE, SMALLCAP
 
 log = logging.getLogger("bolex")
-
-KERN_DIR = Path(__file__).parent / "kerning"
 
 # Model: depth of white counted beyond each side's outermost point, and the
 # share of the extra (or missing) white that kerning compensates.  Fitted
@@ -73,9 +62,8 @@ SCALE = defaultdict(
         (PUNCT, CAP): 0.8,
         (QUOTE, CAP): 0.8,
         # Dashes sit in the middle of open shapes (C, e, L): kerning them by
-        # the white they leave would pull them into the counter.  The model
-        # leaves them alone (as ETbb and fbb do); the open capitals T Y V W L
-        # are set by hand in the overrides.
+        # the white they leave would pull them into the counter, so the model
+        # leaves them alone (as ETbb and fbb do).
         # Quotes beside lowercase are left to the spacing (and the collision
         # guard): measured only where both have ink, a quote sees the stem of
         # an ascender (d b h k) rather than the bowl or shoulder below it.
@@ -135,8 +123,6 @@ NOT_KERNED = {"mu", "uni00B5"}  # a symbol that happens to be a letter
 NOT_KERNED_AFTER = {"Q"}  # the swash Q's tail runs under the next letter by design
 # Code points that share another glyph's role.
 ALIASES = {
-    "uni2010": "hyphen",
-    "uni2011": "hyphen",
     "figuredash": "hyphen.case",
     "uni02BB": "quoteleft",
     "afii57929": "quoteright",
@@ -158,8 +144,6 @@ SPECIAL_SIDES = {
     "germandbls": ("germandbls", "germandbls"),
     "dotlessi": ("i", "i"),
     "f_f": ("f", "f"),
-    "f_i": ("f", "i"),
-    "f_l": ("f", "l"),
     "f_j": ("f", "j"),
     "f_f_i": ("f", "i"),
     "f_f_l": ("f", "l"),
@@ -185,9 +169,9 @@ SPECIAL_SIDES = {
 
 
 def category(font, name):
-    if name in SPECIAL_SIDES:
-        return LOWER
     if name == "Q.short":
+        return CAP
+    if name == "T_h":
         return CAP
     if name.endswith(".sc"):
         base = name[:-3]
@@ -288,27 +272,17 @@ def capital_of(font, sc_name):
 
 def designer_pairs(font, kerner):
     """fbb's own pairs (loaded into font.kerning by source.py), extended
-    to the accented letters and small capitals fbb left out: a pair it
-    has no value for takes its base letters' value."""
+    to accented letters, ligatures and small capitals fbb left out: a pair
+    it has no value for takes its base-side letters' value."""
     pairs = {pair: value for pair, value in font.kerning.items() if pair[0] in kerner.cats and pair[1] in kerner.cats}
-    bases = {name: accent_base(font, name) or name for name in kerner.cats}
+    sides = {name: base_letter(font, name) for name in kerner.cats}
     for left in kerner.cats:
+        left_base = sides[left][1]  # glyph on the left: its right side
         for right in kerner.cats:
-            if (left, right) not in pairs and (bases[left], bases[right]) != (left, right):
-                if value := pairs.get((bases[left], bases[right])):
+            right_base = sides[right][0]  # glyph on the right: its left side
+            if (left, right) not in pairs and (left_base, right_base) != (left, right):
+                if value := pairs.get((left_base, right_base)):
                     pairs[left, right] = value
-    return pairs
-
-
-def read_pairs(path):
-    pairs = {}
-    if not path.exists():
-        return pairs
-    for line in path.read_text().splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line:
-            left, right, value = line.split()
-            pairs[(left, right)] = int(value)
     return pairs
 
 
@@ -322,20 +296,25 @@ class Kerner:
                 self.cats[g.name] = c
         homes = {km.HOME[c] for c in self.cats.values() if km.HOME[c] in font}
         self.sides = km.Sides(font, set(self.cats) | homes)
-        self._cache = {}
 
     def height(self, name):
         pen = BoundsPen(self.font)
         self.font[name].draw(pen)
         return pen.bounds[3]
 
-    def home(self, name):
-        h = km.HOME[self.cats[name]]
+    def cat(self, name, side):
+        # T_h starts with a capital T (left edge, when on the right) and ends with lowercase h (right edge, when on the left).
+        if name == "T_h":
+            return LOWER if side == 0 else CAP
+        return self.cats[name]
+
+    def home(self, name, side):
+        h = km.HOME[self.cat(name, side)]
         return h if h in self.font else "H"
 
     def model(self, left, right):
         """Raw model kern (before scale/threshold) or None."""
-        hl, hr = self.home(left), self.home(right)
+        hl, hr = self.home(left, 0), self.home(right, 1)
         xa = km.interaction(km.area, self.sides, left, right, hl, hr, AREA_DEPTH)
         xm = km.interaction(km.closest, self.sides, left, right, hl, hr, CLOSEST_DEPTH)
         if xa is None or xm is None:
@@ -348,7 +327,7 @@ class Kerner:
             return 0
         if designer is not None:
             return self.guard(left, right, designer)
-        scale = SCALE[(self.cats[left], self.cats[right])]
+        scale = SCALE[(self.cat(left, 0), self.cat(right, 1))]
         value = 0.0
         if scale:
             raw = self.model(left, right)
@@ -390,8 +369,6 @@ def kernable_pairs(kerner):
 
 def kern(font, face):
     """Write `font`'s kerning groups and pairs."""
-    face = face.lower()
-    overrides = read_pairs(KERN_DIR / f"overrides-{face}.txt")
     kerner = Kerner(font)
     designer = designer_pairs(font, kerner)
 
@@ -413,46 +390,30 @@ def kern(font, face):
     g1 = {m: k for k, v in kern1.items() for m in v}
     g2 = {m: k for k, v in kern2.items() for m in v}
 
-    # 3. Overrides: set the named pair, and move every pair of the same
-    #    two groups by the same amount (re-checking collisions), so
-    #    accented forms stay consistent with their base letter.
-    for (left, right), target in overrides.items():
-        delta = target - values.get((left, right), 0)
-        lefts = kern1.get(g1.get(left), [left]) if left in g1 else [left]
-        rights = kern2.get(g2.get(right), [right]) if right in g2 else [right]
-        for m1 in lefts:
-            for m2 in rights:
-                if (m1, m2) == (left, right):
-                    v = target
-                else:
-                    v = kerner.guard(m1, m2, values.get((m1, m2), 0) + delta)
-                if v:
-                    values[(m1, m2)] = v
-                else:
-                    values.pop((m1, m2), None)
-
-    # 4. An accented letter is never kerned tighter than its base letter
+    # 3. An accented letter is never kerned tighter than its base letter
     #    (the model sees an accent's rows as extra white: Dé, Hé, ké).
-    for (left, right), v in list(values.items()):
-        for glyph, side in ((left, 0), (right, 1)):
-            base = accent_base(font, glyph)
-            if base:
-                pair = (base, right) if side == 0 else (left, base)
-                floor = values.get(pair, 0)
-                if v < floor:
-                    v = floor
+    #    Check single-base and double-base floors against the pre-clamp values
+    #    so doubly-accented pairs never depend on iteration order.
+    orig = dict(values)
+    for (left, right), v in list(orig.items()):
+        bl, br = accent_base(font, left), accent_base(font, right)
+        floors = []
+        if bl:
+            floors.append(orig.get((bl, right), 0))
+        if br:
+            floors.append(orig.get((left, br), 0))
+        if bl and br:
+            floors.append(orig.get((bl, br), 0))
+        if floors:
+            v = max(v, *floors)
         if v:
             values[(left, right)] = v
         else:
             values.pop((left, right), None)
 
-    # 5. Exact pairs: one pair only, no group propagation.
-    for (left, right), v in read_pairs(KERN_DIR / f"exact-{face}.txt").items():
-        values[(left, right)] = v
-
-    # Small caps are capitals drawn smaller: a pair of them fbb left
-    # unkerned is kerned like the same two capitals, scaled by the
-    # small-cap/cap height ratio.
+    # 4. Small caps are capitals drawn smaller: a pair of them fbb left
+    #    unkerned is kerned like the same two capitals, scaled by the
+    #    small-cap/cap height ratio.
     if "h.sc" in font:
         ratio = kerner.height("h.sc") / kerner.height("H")
         for m1 in names_sc(kerner):
@@ -475,7 +436,7 @@ def kern(font, face):
     def side2(n):
         return f"public.kern2.{g2[n]}" if n in g2 else n
 
-    # 4. Class pairs from the base glyphs; exceptions for members whose
+    # 5. Class pairs from the base glyphs; exceptions for members whose
     #    own value differs from their group's.
     kerning = {}
     group_value = {}

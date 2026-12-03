@@ -73,6 +73,9 @@ def alternates(ttf) -> dict[str, str]:
 
 
 FIGURES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+# Unencoded glyphs fbb's subs/sinf pull in that Bolex doesn't expose, plus duplicate hyphens mapped onto `hyphen`.
+DROPPED = {"uni2010", "uni2011", "uni208A", "uni208B", "uni208C", "parenleftinferior", "parenrightinferior"}
+STAND_INS = {"hyphen": (0x2010, 0x2011)}
 LIGATURES = {"ff": "f_f", "ffi": "f_f_i", "ffl": "f_f_l", "st": "s_t"}  # the Roman's names, as the Italic's
 
 # Family-wide vertical metrics, shared so that the line box and baseline do
@@ -200,7 +203,7 @@ def _draw(ttf, font, mapping):
     for codepoint, name in sorted(ttf.getBestCmap().items()):
         unicodes[name].append(codepoint)
     replaced = alternates(ttf)
-    dropped = set(replaced) - set(KEPT)
+    dropped = (set(replaced) - set(KEPT)) | DROPPED
     order = []
     for name in ttf.getGlyphOrder():
         if name in dropped:
@@ -213,7 +216,11 @@ def _draw(ttf, font, mapping):
     # Code points follow the glyph, except that the proportional lining
     # figures take the figures' and the alternates take P's and Q's.
     for name, codepoints in unicodes.items():
+        if name in DROPPED:
+            continue
         font[name if name in replaced else mapping.get(name, name)].unicodes = codepoints
+    for name, codes in STAND_INS.items():
+        font[name].unicodes = [*font[name].unicodes, *codes]
     for n in FIGURES:
         font[n].unicodes, font[f"{n}.tf"].unicodes = font[f"{n}.tf"].unicodes, []
     font.lib["public.glyphOrder"] = order
@@ -253,13 +260,14 @@ def load(face: str) -> ufoLib2.Font:
     info.styleMapStyleName = spec["style_map"]
     info.postscriptFontName = f"{config.FAMILY}-{face}"
     info.postscriptFullName = f"{config.FAMILY} {face}"
-    info.versionMajor, info.versionMinor = config.VERSION
-    info.openTypeNameUniqueID = f"{config.VERSION[0]}.{config.VERSION[1]:03d};{config.FAMILY}-{face}"
-    info.openTypeNameVersion = f"Version {config.VERSION[0]}.{config.VERSION[1]:03d}"
+    major, minor = config.VERSION
+    info.versionMajor, info.versionMinor = major, minor * 100
+    info.openTypeNameUniqueID = f"{major}.{minor * 100:03d};{config.FAMILY}-{face}"
+    info.openTypeNameVersion = f"Version {major}.{minor * 100:03d}"
     info.openTypeOS2VendorID = "NONE"
     info.openTypeHeadCreated = config.RELEASED
     info.copyright = (
-        "Copyright (c) 2002-2011 David J. Perry (Cardo). Copyright (c) 2013-2020 Michael Sharpe (fbb). "
+        "Copyright (c) 2002-2011 David J. Perry (Cardo). Copyright (c) 2013-2017 Michael Sharpe (fbb). "
         "Copyright (c) 2026 Keaton Elvins (Bolex)."
     )
     info.openTypeNameLicense = (

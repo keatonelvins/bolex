@@ -146,19 +146,12 @@ def build(font):
         # fbb's own Q where the swash's tail would run into a descender or
         # a comma, next to it or past a space.
         lines.append(_class("q_short_before", short_q_contexts(font)))
-        calt += ["sub Q' @q_short_before by Q.short;", "sub Q' space @q_short_before by Q.short;"]
+        spaces = "[space nonbreakingspace]" if "nonbreakingspace" in font else "space"
+        calt += ["sub Q' @q_short_before by Q.short;", f"sub Q' {spaces} @q_short_before by Q.short;"]
     if "endash.case" in font:
         calt.append("sub [@lf @tf] [hyphen endash]' [@lf @tf] by [hyphen.case endash.case];")
     if calt:
         lines += _feature("calt", calt)
-    # The fraction slash (U+2044) asks for a fraction by itself: the
-    # figures it joins become a numerator and a denominator without frac.
-    if has_frac:
-        lines += ["feature calt {", "    lookup CALT_NUMR {"]
-        lines += [f"        rsub {c}' [fraction @num] by @num;" for c in figures]
-        lines += ["    } CALT_NUMR;", "    lookup CALT_DNOM {"]
-        lines += [f"        sub [fraction @den] {c}' by @den;" for c in figures]
-        lines += ["    } CALT_DNOM;", "} calt;", ""]
 
     # case: punctuation raised for capitals and lining figures.
     case = sorted(g.name for g in font if g.name.endswith(".case") and g.name[:-5] in font)
@@ -175,7 +168,9 @@ def build(font):
         lines += _feature("numr", [f"sub {c} by @num;" for c in figures])
         lines += _feature("dnom", [f"sub {c} by @den;" for c in figures])
         # Only figures on either side of a slash become a fraction: "3 1/2"
-        # keeps its 3, and "1984" stays a year.
+        # keeps its 3, and "1984" stays a year. FRAC_SLASH must be defined
+        # before FRAC_NUMR/FRAC_DNOM so GSUB executes it first; calt reuses
+        # FRAC_NUMR/FRAC_DNOM for an explicit fraction slash (U+2044).
         lines += [
             "feature frac {",
             "    lookup FRAC_SLASH {",
@@ -186,7 +181,16 @@ def build(font):
         lines += [f"        rsub {c}' [fraction @num] by @num;" for c in figures]
         lines += ["    } FRAC_NUMR;", "    lookup FRAC_DNOM {"]
         lines += [f"        sub [fraction @den] {c}' by @den;" for c in figures]
-        lines += ["    } FRAC_DNOM;", "} frac;", ""]
+        lines += [
+            "    } FRAC_DNOM;",
+            "} frac;",
+            "",
+            "feature calt {",
+            "    lookup FRAC_NUMR;",
+            "    lookup FRAC_DNOM;",
+            "} calt;",
+            "",
+        ]
 
     return "\n".join(lines).rstrip() + "\n"
 
@@ -194,7 +198,8 @@ def build(font):
 def short_q_contexts(font):
     """Glyphs the swash Q's tail comes within 25 units of, set solid or
     after a space."""
-    names = [g.name for g in font if g.unicodes and g.name not in ("Q", "space")]
+    skip = {".notdef", "Q", "Q.short", "space", "nonbreakingspace"}
+    names = [g.name for g in font if g.name not in skip and (g.contours or g.components)]
     sides = km.Sides(font, names + ["Q"])
     space = font["space"].width
     after = []

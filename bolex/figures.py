@@ -33,15 +33,14 @@ FLOOR = 560  # a figure's head: everything above this
 
 def level_tops(font):
     top = round(font["zero.tf"].getBounds(font).yMax)
-    for n in FIGURES:
-        glyph = font[f"{n}.tf"]
-        if (dy := round(top - glyph.getBounds(font).yMax)) > 0 and n == "seven":
-            tan = outline.slant(font)
-            for contour in glyph.contours:
-                for p in contour:
-                    if p.y > FLOOR:
-                        p.y += dy
-                        p.x += round(dy * tan)
+    glyph = font["seven.tf"]
+    if (dy := round(top - glyph.getBounds(font).yMax)) > 0:
+        tan = outline.slant(font)
+        for contour in glyph.contours:
+            for p in contour:
+                if p.y > FLOOR:
+                    p.y += dy
+                    p.x += round(dy * tan)
 
 
 def tabular_widths(font):
